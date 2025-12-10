@@ -1,0 +1,189 @@
+{
+  "description": "Test commands for Claude Code Bash preprocessing hook validation",
+  "source": "Extracted from JSONL conversation history + known failure patterns from GitHub issues",
+  "github_issues": ["#11225", "#11182", "#8318", "#10014"],
+  "tests": [
+    {
+      "name": "simple_echo",
+      "cmd": "echo \"hello world\"",
+      "expect": "success",
+      "pattern": "simple",
+      "notes": "Basic command, should always work"
+    },
+    {
+      "name": "simple_ls_pipe",
+      "cmd": "ls /tmp | head -3",
+      "expect": "success",
+      "pattern": "simple",
+      "notes": "Simple pipe, no variables"
+    },
+    {
+      "name": "simple_date",
+      "cmd": "date +%Y-%m-%d",
+      "expect": "success",
+      "pattern": "simple",
+      "notes": "Basic date command"
+    },
+    {
+      "name": "subst_simple",
+      "cmd": "echo $(date +%s)",
+      "expect": "success",
+      "pattern": "subst",
+      "notes": "Basic command substitution"
+    },
+    {
+      "name": "subst_with_pipe",
+      "cmd": "result=$(echo \"test\" | tr a-z A-Z); echo \"Result: $result\"",
+      "expect": "success",
+      "pattern": "subst",
+      "notes": "Substitution with pipe - known to fail without hook"
+    },
+    {
+      "name": "subst_nested",
+      "cmd": "echo $(echo $(date +%s))",
+      "expect": "success",
+      "pattern": "subst",
+      "notes": "Nested substitution"
+    },
+    {
+      "name": "subst_json",
+      "cmd": "val=$(echo '{\"x\":42}' | python3 -c \"import sys,json; print(json.load(sys.stdin)['x'])\"); echo $val",
+      "expect": "success",
+      "pattern": "subst",
+      "notes": "JSON extraction pattern - common real-world use"
+    },
+    {
+      "name": "subst_multiple",
+      "cmd": "echo \"A:$(echo 1) B:$(echo 2)\"",
+      "expect": "success",
+      "pattern": "subst",
+      "notes": "Multiple substitutions in one command"
+    },
+    {
+      "name": "subst_assignment_use",
+      "cmd": "X=$(date +%H); echo \"Hour: $X\"",
+      "expect": "success",
+      "pattern": "subst",
+      "notes": "Assign and use in same command"
+    },
+    {
+      "name": "newline_two_echo",
+      "cmd": "echo \"line1\"\necho \"line2\"",
+      "expect": "success",
+      "pattern": "newline",
+      "notes": "Multi-line with two commands"
+    },
+    {
+      "name": "newline_var_persist",
+      "cmd": "VAR=hello\necho $VAR",
+      "expect": "success",
+      "pattern": "newline",
+      "notes": "Variable set on one line, used on next"
+    },
+    {
+      "name": "newline_for_loop",
+      "cmd": "for i in 1 2 3\ndo\necho $i\ndone",
+      "expect": "success",
+      "pattern": "newline",
+      "notes": "Multi-line for loop"
+    },
+    {
+      "name": "newline_if_then",
+      "cmd": "if true\nthen\necho yes\nfi",
+      "expect": "success",
+      "pattern": "newline",
+      "notes": "Multi-line if statement"
+    },
+    {
+      "name": "loop_pipe_for",
+      "cmd": "for i in one two three; do echo \"Item: $i\" | cat; done",
+      "expect": "success",
+      "pattern": "loop_pipe",
+      "notes": "For loop with pipe - known silent data loss without hook"
+    },
+    {
+      "name": "loop_pipe_while",
+      "cmd": "echo -e \"a\\nb\" | while read line; do echo \"Got: $line\"; done",
+      "expect": "success",
+      "pattern": "loop_pipe",
+      "notes": "While loop reading from pipe"
+    },
+    {
+      "name": "semicolon_chain",
+      "cmd": "echo a; echo b; echo c",
+      "expect": "success",
+      "pattern": "semicolon",
+      "notes": "Simple semicolon chain"
+    },
+    {
+      "name": "semicolon_var",
+      "cmd": "X=1; Y=2; echo $((X+Y))",
+      "expect": "success",
+      "pattern": "semicolon",
+      "notes": "Variables across semicolon chain"
+    },
+    {
+      "name": "semicolon_and_and",
+      "cmd": "true && echo ok; echo done",
+      "expect": "success",
+      "pattern": "semicolon",
+      "notes": "Mixed && and ;"
+    },
+    {
+      "name": "wrapped_bash_c",
+      "cmd": "bash -c 'echo $(date +%s)'",
+      "expect": "success",
+      "pattern": "wrapped",
+      "notes": "Already wrapped - should pass through unchanged"
+    },
+    {
+      "name": "literal_subst_single",
+      "cmd": "echo 'This is literal: $(date)'",
+      "expect": "success",
+      "pattern": "literal",
+      "notes": "$() inside single quotes is literal, should not wrap"
+    },
+    {
+      "name": "redirect_stderr",
+      "cmd": "ls /nonexistent 2>&1 | head -1",
+      "expect": "success",
+      "pattern": "redirect",
+      "notes": "Stderr redirect with pipe"
+    },
+    {
+      "name": "complex_real_world",
+      "cmd": "COUNT=$(ls /tmp 2>/dev/null | wc -l); echo \"Files: $COUNT\"",
+      "expect": "success",
+      "pattern": "real",
+      "notes": "Real-world pattern from history"
+    },
+    {
+      "name": "nested_if_indented",
+      "cmd": "for i in 1 2; do\n    if true; then\n        if true; then\n            echo $i\n        else\n            echo nope\n        fi\n    fi\ndone",
+      "expect": "success",
+      "pattern": "control_v5",
+      "notes": "v5 regression test: nested if with indented bodies - broke in v4 due to mixed continuations"
+    },
+    {
+      "name": "for_while_nested",
+      "cmd": "for file in /tmp/*.txt; do\n    grep -n 'pattern' \"$file\" | while read -r line; do\n        if echo \"$line\" | grep -q 'match'; then\n            echo \"Found: $line\"\n        fi\n    done\ndone",
+      "expect": "success",
+      "pattern": "control_v5",
+      "notes": "v5 regression test: for loop with nested while and if - the original failing command pattern"
+    },
+    {
+      "name": "case_indented",
+      "cmd": "case \"$1\" in\n    start)\n        echo starting\n        ;;\n    stop)\n        echo stopping\n        ;;\nesac",
+      "expect": "success",
+      "pattern": "control_v5",
+      "notes": "v5 regression test: case statement with indented bodies"
+    },
+    {
+      "name": "echo_continuation",
+      "cmd": "echo start\n    -H 'Accept: application/json'\n    -H 'Authorization: Bearer token'\n    https://api.example.com",
+      "expect": "success",
+      "pattern": "continuation",
+      "notes": "Simple command with line continuations - should add backslash continuations (uses echo to avoid network)"
+    }
+  ]
+}
