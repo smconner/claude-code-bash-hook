@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive test runner for Claude Code Bash Hook.
+Comprehensive test runner for Claude Code Bash Hook v6.
 
 Runs all test suites and reports results.
 
@@ -15,14 +15,22 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-# Add parent dir to path for importing hook
-sys.path.insert(0, str(Path(__file__).parent.parent))
+# ============================================================================
+# Hook Logic (embedded for standalone testing) - v6
+# ============================================================================
 
-# ============================================================================
-# Hook Logic (embedded for standalone testing)
-# ============================================================================
+ESCAPE_MARKERS = ["# no-wrap", "# bypass-hook", "# skip-hook"]
+
+
+def has_escape_marker(command: str) -> bool:
+    for marker in ESCAPE_MARKERS:
+        if marker in command:
+            return True
+    return False
+
 
 def has_control_structures(command: str) -> bool:
     control_patterns = [
@@ -64,10 +72,13 @@ def fix_continuations(command: str) -> str:
     return ''.join(result)
 
 
-def needs_wrapping(command: str) -> bool:
+def needs_wrapping(command: str) -> tuple:
+    """Returns (should_wrap, reason)"""
     stripped = command.strip()
     if stripped.startswith("bash -c ") or stripped.startswith("bash -c'"):
-        return False
+        return False, "already wrapped"
+    if has_escape_marker(command):
+        return False, "has escape marker"
     in_single_quote = False
     i = 0
     while i < len(command):
@@ -75,19 +86,20 @@ def needs_wrapping(command: str) -> bool:
         if char == "'" and (i == 0 or command[i-1] != '\\'):
             in_single_quote = not in_single_quote
         elif not in_single_quote and char == '$' and i + 1 < len(command) and command[i+1] == '(':
-            return True
+            return True, "has $() substitution"
         i += 1
     if '\n' in command:
-        return True
+        return True, "has newlines"
     if re.search(r'\b(for|while|until)\b.*\|', command):
-        return True
+        return True, "has loop with pipe"
     if re.search(r'\|.*\b(while|until)\b', command):
-        return True
-    return False
+        return True, "has pipe into loop"
+    return False, "no problematic patterns"
 
 
 def wrap_command(command: str) -> str:
-    if not needs_wrapping(command):
+    should_wrap, reason = needs_wrapping(command)
+    if not should_wrap:
         return command
     if '<<' in command:
         fixed = command
@@ -108,11 +120,33 @@ def run_cmd(cmd: str, timeout: int = 5) -> tuple:
 
 
 # ============================================================================
+# Secret Redaction Tests
+# ============================================================================
+
+SECRET_PATTERNS = [
+    (re.compile(r'(api[_-]?key|apikey)[=:\s]+["\']?([a-zA-Z0-9_-]{16,})["\']?', re.I), r'\1=[REDACTED]'),
+    (re.compile(r'(token|bearer)[=:\s]+["\']?([a-zA-Z0-9_.-]{16,})["\']?', re.I), r'\1=[REDACTED]'),
+    (re.compile(r'(password|passwd|pwd)[=:\s]+["\']?([^\s"\']{8,})["\']?', re.I), r'\1=[REDACTED]'),
+    (re.compile(r'(secret|auth)[=:\s]+["\']?([a-zA-Z0-9_-]{16,})["\']?', re.I), r'\1=[REDACTED]'),
+    (re.compile(r'sk-[a-zA-Z0-9]{20,}'), '[OPENAI_KEY_REDACTED]'),
+    (re.compile(r'ghp_[a-zA-Z0-9]{36,}'), '[GITHUB_TOKEN_REDACTED]'),
+    (re.compile(r'gho_[a-zA-Z0-9]{36,}'), '[GITHUB_TOKEN_REDACTED]'),
+    (re.compile(r'github_pat_[a-zA-Z0-9_]{22,}'), '[GITHUB_TOKEN_REDACTED]'),
+]
+
+
+def redact_secrets(message: str) -> str:
+    result = message
+    for pattern, replacement in SECRET_PATTERNS:
+        result = pattern.sub(replacement, result)
+    return result
+
+
+# ============================================================================
 # Test Suites
 # ============================================================================
 
 def load_json_tests():
-    """Load test cases from JSON file."""
     test_file = Path(__file__).parent / "test_cases.json"
     if not test_file.exists():
         return []
@@ -174,9 +208,32 @@ ADVERSARIAL_TESTS = {
     ],
 }
 
+# v6 NEW: Escape marker tests
+# Note: Markers are detected via simple string matching (same as Go hook).
+# If marker appears anywhere in command, wrapping is skipped.
+ESCAPE_MARKER_TESTS = [
+    ("no_wrap_marker", 'echo $(date) # no-wrap', False, "should NOT wrap with # no-wrap"),
+    ("bypass_hook_marker", 'echo $(date) # bypass-hook', False, "should NOT wrap with # bypass-hook"),
+    ("skip_hook_marker", 'echo $(date) # skip-hook', False, "should NOT wrap with # skip-hook"),
+    ("no_marker_wraps", 'echo $(date)', True, "should wrap without marker"),
+    ("marker_in_string_skips", "echo '# no-wrap' $(date)", False, "marker in string still skips (simple matching)"),
+]
+
+# v6 NEW: Secret redaction tests
+SECRET_REDACTION_TESTS = [
+    ("api_key", "api_key=sk1234567890abcdef", "api_key=[REDACTED]"),
+    ("api-key", "api-key: abcdefghijklmnop", "api-key=[REDACTED]"),
+    ("token", "token=mytoken1234567890abc", "token=[REDACTED]"),
+    ("bearer", "Bearer eyJhbGciOiJIUzI1NiJ9", "Bearer=[REDACTED]"),
+    ("password", "password=mysecretpassword", "password=[REDACTED]"),
+    ("openai_key", "sk-abcdefghijklmnopqrstuvwxyz", "[OPENAI_KEY_REDACTED]"),
+    ("github_pat", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "[GITHUB_TOKEN_REDACTED]"),
+    ("github_oauth", "gho_abcdefghijklmnopqrstuvwxyz0123456789", "[GITHUB_TOKEN_REDACTED]"),
+    ("safe_text", "echo hello world", "echo hello world"),  # Should NOT be redacted
+]
+
 
 def run_json_tests(verbose=False):
-    """Run tests from JSON file."""
     tests = load_json_tests()
     if not tests:
         return 0, 0, []
@@ -205,7 +262,6 @@ def run_json_tests(verbose=False):
 
 
 def run_execution_tests(verbose=False):
-    """Run execution tests."""
     passed = 0
     failed = 0
     failures = []
@@ -231,7 +287,6 @@ def run_execution_tests(verbose=False):
 
 
 def run_adversarial_tests(verbose=False):
-    """Run adversarial tests."""
     passed = 0
     failed = 0
     failures = []
@@ -256,12 +311,57 @@ def run_adversarial_tests(verbose=False):
     return passed, failed, failures
 
 
+def run_escape_marker_tests(verbose=False):
+    """Test v6 escape marker feature."""
+    passed = 0
+    failed = 0
+    failures = []
+
+    for name, cmd, should_wrap, description in ESCAPE_MARKER_TESTS:
+        was_wrapped, reason = needs_wrapping(cmd)
+
+        if was_wrapped == should_wrap:
+            passed += 1
+            if verbose:
+                print(f"  [PASS] {name}: {description}")
+        else:
+            failed += 1
+            failures.append({"name": name, "expected": should_wrap, "got": was_wrapped})
+            if verbose:
+                print(f"  [FAIL] {name}: expected wrap={should_wrap}, got wrap={was_wrapped}")
+
+    return passed, failed, failures
+
+
+def run_secret_redaction_tests(verbose=False):
+    """Test v6 secret redaction feature."""
+    passed = 0
+    failed = 0
+    failures = []
+
+    for name, input_text, expected_output in SECRET_REDACTION_TESTS:
+        result = redact_secrets(input_text)
+
+        # For safe_text, expect no change; for others, expect redaction
+        if expected_output in result or result == expected_output:
+            passed += 1
+            if verbose:
+                print(f"  [PASS] {name}")
+        else:
+            failed += 1
+            failures.append({"name": name, "expected": expected_output, "got": result})
+            if verbose:
+                print(f"  [FAIL] {name}: expected '{expected_output}', got '{result}'")
+
+    return passed, failed, failures
+
+
 def main():
     verbose = "--verbose" in sys.argv or "-v" in sys.argv
     quick = "--quick" in sys.argv or "-q" in sys.argv
 
     print("=" * 70)
-    print("CLAUDE CODE BASH HOOK - TEST SUITE")
+    print("CLAUDE CODE BASH HOOK v6 - TEST SUITE")
     print("=" * 70)
 
     total_passed = 0
@@ -295,6 +395,24 @@ def main():
         total_failed += f
         all_failures.extend(failures)
         print(f"Result: {p}/{p+f} passed")
+
+    # v6: Escape marker tests
+    print("\n🏷️ Escape Marker Tests (v6)")
+    print("-" * 40)
+    p, f, failures = run_escape_marker_tests(verbose)
+    total_passed += p
+    total_failed += f
+    all_failures.extend(failures)
+    print(f"Result: {p}/{p+f} passed")
+
+    # v6: Secret redaction tests
+    print("\n🔐 Secret Redaction Tests (v6)")
+    print("-" * 40)
+    p, f, failures = run_secret_redaction_tests(verbose)
+    total_passed += p
+    total_failed += f
+    all_failures.extend(failures)
+    print(f"Result: {p}/{p+f} passed")
 
     # Summary
     print("\n" + "=" * 70)

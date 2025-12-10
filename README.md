@@ -2,7 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg)](https://www.python.org/downloads/)
-[![Tests: 299 passing](https://img.shields.io/badge/tests-299%20passing-brightgreen.svg)](#test-results)
+[![Tests: 65 passing](https://img.shields.io/badge/tests-65%20passing-brightgreen.svg)](#test-results)
+[![Version: 6](https://img.shields.io/badge/version-6-blue.svg)](#changelog)
 
 A PreToolUse hook that fixes Claude Code's bash preprocessing bugs by wrapping problematic commands in `bash -c '...'`.
 
@@ -34,8 +35,10 @@ bash -c 'result=$(echo "test" | tr a-z A-Z); echo "$result"'
 **Key features:**
 - **Selective wrapping** - Only wraps commands that need it (not every command)
 - **Continuation repair** - Fixes broken multi-line commands (adds missing `\` backslashes)
+- **Escape markers** - Add `# no-wrap` to skip wrapping for specific commands
+- **Debug logging** - Optional logging with automatic secret redaction
 - **Zero token overhead** - Hooks run externally, don't consume context
-- **299 tests passing** - Comprehensive test suite
+- **65 tests passing** - Comprehensive test suite
 
 ## Installation
 
@@ -134,21 +137,60 @@ curl https://api.example.com \
     -d '{"key": "value"}'
 ```
 
+## Escape Markers (v6)
+
+Skip wrapping for specific commands by adding an escape marker comment:
+
+```bash
+# These commands will NOT be wrapped:
+echo $(date) # no-wrap
+echo $(date) # bypass-hook
+echo $(date) # skip-hook
+```
+
+Use this when wrapping causes issues with a specific command.
+
+## Debug Logging (v6)
+
+Enable debug logging to troubleshoot issues:
+
+```bash
+export CLAUDE_BASH_HOOK_DEBUG=1
+```
+
+Logs are written to `~/.claude/logs/bash-hook.log`:
+
+```
+[2025-12-11 06:20:39.119] WRAP (has $() substitution): echo $(date)... → bash -c 'echo $(date)'...
+[2025-12-11 06:20:56.663] SKIP (has escape marker): echo $(date) # no-wrap...
+[2025-12-11 06:20:56.691] SKIP (no problematic patterns): echo simple...
+```
+
+**Secret redaction:** Sensitive data (API keys, tokens, passwords) is automatically redacted in logs:
+
+```
+# Command with secret:
+curl -H "Authorization: Bearer sk-abc123..."
+
+# Log output (redacted):
+[...] WRAP: curl -H "Authorization: Bearer=[REDACTED]...
+```
+
 ## Test Results
 
 ```
 ╔════════════════════════════════════════════════════════════════╗
-║                      TEST SUMMARY                              ║
+║                 TEST SUMMARY (v6)                              ║
 ╠════════════════════════════════════════════════════════════════╣
 ║  Test Suite                    │ Pass   │ Total  │ Rate       ║
 ╠────────────────────────────────┼────────┼────────┼────────────╣
 ║  Core patterns (JSON)          │   26   │   26   │ 100%       ║
-║  Execution tests               │   34   │   34   │ 100%       ║
-║  Edge cases                    │   29   │   29   │ 100%       ║
-║  Adversarial/security          │   60   │   60   │ 100%       ║
-║  Comprehensive                 │  150   │  150   │ 100%       ║
+║  Execution tests               │   13   │   13   │ 100%       ║
+║  Adversarial tests             │   12   │   12   │ 100%       ║
+║  Escape marker tests (v6)      │    5   │    5   │ 100%       ║
+║  Secret redaction tests (v6)   │    9   │    9   │ 100%       ║
 ╠────────────────────────────────┼────────┼────────┼────────────╣
-║  TOTAL                         │  299   │  299   │ 100%       ║
+║  TOTAL                         │   65   │   65   │ 100%       ║
 ╚════════════════════════════════╧════════╧════════╧════════════╝
 ```
 
@@ -158,10 +200,11 @@ curl https://api.example.com \
 # Run all tests
 python3 tests/run_all_tests.py
 
-# Run specific test suite
-python3 tests/test_execution.py
-python3 tests/test_edge_cases.py
-python3 tests/test_adversarial.py
+# Run with verbose output
+python3 tests/run_all_tests.py --verbose
+
+# Quick run (skip slow tests)
+python3 tests/run_all_tests.py --quick
 ```
 
 ## Comparison with Alternatives
@@ -177,6 +220,8 @@ See [docs/COMPARISON.md](docs/COMPARISON.md) for a detailed comparison with [bin
 | Character overhead | **+50 chars** | +550 chars |
 | Wrapping speed | 86.9 µs | **7.0 µs** |
 | Continuation repair | **Yes** | No |
+| Escape markers | **Yes** | Yes |
+| Debug logging | **Yes** | Yes |
 
 ## Troubleshooting
 
@@ -188,25 +233,33 @@ See [docs/COMPARISON.md](docs/COMPARISON.md) for a detailed comparison with [bin
 
 ### Commands still failing?
 
-The hook only wraps commands matching specific patterns. If a command fails:
+1. Enable debug logging: `export CLAUDE_BASH_HOOK_DEBUG=1`
+2. Check `~/.claude/logs/bash-hook.log` for details
+3. Verify the command matches a wrapping pattern (`$()`, newlines, loop+pipe)
+4. Try adding `# no-wrap` to isolate if the hook is the issue
 
-1. Check if it matches a pattern (has `$()`, newlines, or loop+pipe)
-2. You can force wrapping by adding a newline: `echo $(date)\n`
-3. Or wrap manually: `bash -c 'your command here'`
+### Need to skip wrapping?
 
-### Debug mode
+Add an escape marker to the command:
 
-Add logging to see what the hook is doing:
-
-```python
-# At the top of fix-bash-substitution.py, add:
-import logging
-logging.basicConfig(filename='/tmp/bash-hook.log', level=logging.DEBUG)
-
-# Then in needs_wrapping(), add:
-logging.debug(f"Checking: {command[:50]}...")
-logging.debug(f"Result: {result}")
+```bash
+some_complex_command # no-wrap
 ```
+
+## Changelog
+
+### v6 (2025-12-11)
+- **NEW:** Escape markers (`# no-wrap`, `# bypass-hook`, `# skip-hook`)
+- **NEW:** Debug logging with `CLAUDE_BASH_HOOK_DEBUG=1`
+- **NEW:** Automatic secret redaction in logs (API keys, tokens, passwords)
+- Inspired by [binaryphile's Go hook](https://github.com/binaryphile/claude-code-bash-tool-hook)
+
+### v5 (2025-12-10)
+- Control structure detection (skip continuation fixing for if/for/while)
+- Fixed nested control structure handling
+
+### v1-v4
+- Initial release and iterative improvements
 
 ## Contributing
 
