@@ -44,7 +44,7 @@ bash -c 'result=$(echo "test" | tr a-z A-Z); echo "$result"'
 ```bash
 mkdir -p ~/.claude/hooks
 curl -o ~/.claude/hooks/fix-bash-substitution.py \
-  https://raw.githubusercontent.com/YOUR_USERNAME/claude-code-bash-hook/main/fix-bash-substitution.py
+  https://raw.githubusercontent.com/smconner/claude-code-bash-hook/main/fix-bash-substitution.py
 chmod +x ~/.claude/hooks/fix-bash-substitution.py
 ```
 

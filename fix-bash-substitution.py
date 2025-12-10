@@ -27,7 +27,7 @@ Installation:
 
 Version: 5 (2025-12-11)
 License: MIT
-Repository: https://github.com/YOUR_USERNAME/claude-code-bash-hook
+Repository: https://github.com/smconner/claude-code-bash-hook
 """
 
 import json
