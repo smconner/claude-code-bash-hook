@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive test runner for Claude Code Bash Hook v6.
+Comprehensive test runner for Claude Code Bash Hook v7.
 
 Runs all test suites and reports results.
 
@@ -94,6 +94,12 @@ def needs_wrapping(command: str) -> tuple:
         return True, "has loop with pipe"
     if re.search(r'\|.*\b(while|until)\b', command):
         return True, "has pipe into loop"
+    # 4. Variable expansion before pipe (GitHub Issue #11225 - simple $VAR case)
+    # Matches $VAR, ${VAR}, $1, $?, etc. BEFORE a pipe
+    # Tradeoff: greedy .* may match more than needed, but false positives just
+    # mean extra wrapping (harmless) vs false negatives (broken commands)
+    if re.search(r'\$[A-Za-z_0-9{?@#*!$-].*\|', command):
+        return True, "has variable before pipe"
     return False, "no problematic patterns"
 
 
@@ -219,6 +225,17 @@ ESCAPE_MARKER_TESTS = [
     ("marker_in_string_skips", "echo '# no-wrap' $(date)", False, "marker in string still skips (simple matching)"),
 ]
 
+# v7 NEW: Variable before pipe tests (GitHub Issue #11225 - simple $VAR case)
+# Bug: echo $USER | cat returns empty without wrapping
+VAR_PIPE_TESTS = [
+    ("var_pipe_simple", 'echo $USER | cat', True, "simple variable before pipe must wrap"),
+    ("var_pipe_brace", 'echo ${HOME} | cat', True, "brace variable before pipe must wrap"),
+    ("var_pipe_special", 'echo $? | cat', True, "special variable before pipe must wrap"),
+    ("var_pipe_quoted", 'echo "$USER" | cat', True, "quoted variable before pipe must wrap"),
+    ("var_pipe_assign_use", 'VAR=hello; echo $VAR | cat', True, "assignment then variable pipe must wrap"),
+    ("var_after_pipe_ok", 'echo "hello" | grep $PATTERN', False, "variable after pipe doesn't need wrap"),
+]
+
 # v6 NEW: Secret redaction tests
 SECRET_REDACTION_TESTS = [
     ("api_key", "api_key=sk1234567890abcdef", "api_key=[REDACTED]"),
@@ -333,6 +350,28 @@ def run_escape_marker_tests(verbose=False):
     return passed, failed, failures
 
 
+def run_var_pipe_tests(verbose=False):
+    """Test v6.1 variable before pipe wrapping."""
+    passed = 0
+    failed = 0
+    failures = []
+
+    for name, cmd, should_wrap, description in VAR_PIPE_TESTS:
+        was_wrapped, reason = needs_wrapping(cmd)
+
+        if was_wrapped == should_wrap:
+            passed += 1
+            if verbose:
+                print(f"  [PASS] {name}: {description}")
+        else:
+            failed += 1
+            failures.append({"name": name, "expected": should_wrap, "got": was_wrapped})
+            if verbose:
+                print(f"  [FAIL] {name}: expected wrap={should_wrap}, got wrap={was_wrapped}")
+
+    return passed, failed, failures
+
+
 def run_secret_redaction_tests(verbose=False):
     """Test v6 secret redaction feature."""
     passed = 0
@@ -361,7 +400,7 @@ def main():
     quick = "--quick" in sys.argv or "-q" in sys.argv
 
     print("=" * 70)
-    print("CLAUDE CODE BASH HOOK v6 - TEST SUITE")
+    print("CLAUDE CODE BASH HOOK v7 - TEST SUITE")
     print("=" * 70)
 
     total_passed = 0
@@ -409,6 +448,15 @@ def main():
     print("\n🔐 Secret Redaction Tests (v6)")
     print("-" * 40)
     p, f, failures = run_secret_redaction_tests(verbose)
+    total_passed += p
+    total_failed += f
+    all_failures.extend(failures)
+    print(f"Result: {p}/{p+f} passed")
+
+    # v7: Variable before pipe tests
+    print("\n📦 Variable Before Pipe Tests (v7)")
+    print("-" * 40)
+    p, f, failures = run_var_pipe_tests(verbose)
     total_passed += p
     total_failed += f
     all_failures.extend(failures)

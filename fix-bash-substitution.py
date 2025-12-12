@@ -34,7 +34,7 @@ Escape markers (skip wrapping):
   echo $(date) # bypass-hook  → same effect
   echo $(date) # skip-hook    → same effect
 
-Version: 6 (2025-12-11)
+Version: 7 (2025-12-12)
 License: MIT
 Repository: https://github.com/smconner/claude-code-bash-hook
 """
@@ -225,6 +225,14 @@ def needs_wrapping(command: str) -> tuple[bool, str]:
         return True, "has loop with pipe"
     if re.search(r'\|.*\b(while|until)\b', command):
         return True, "has pipe into loop"
+
+    # 4. Variable expansion before pipe (GitHub Issue #11225 - simple $VAR case)
+    # Bug: echo $USER | cat returns empty without wrapping
+    # Matches $VAR, ${VAR}, $1, $?, etc. BEFORE a pipe
+    # Tradeoff: greedy .* may match more than needed, but false positives just
+    # mean extra wrapping (harmless) vs false negatives (broken commands)
+    if re.search(r'\$[A-Za-z_0-9{?@#*!$-].*\|', command):
+        return True, "has variable before pipe"
 
     return False, "no problematic patterns"
 
