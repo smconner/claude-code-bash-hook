@@ -61,12 +61,17 @@
 
 ---
 
-## Correctness Testing
+## Correctness
 
-Both hooks fix Claude Code's bash preprocessing bugs. The key difference is the approach:
+Both hooks fix Claude Code's bash preprocessing bugs. The key difference is robustness to pattern changes:
 
-- **Python**: Selective wrapping based on pattern detection
-- **Go**: Wraps everything using base64 encoding
+| Aspect | Python | Go |
+|--------|--------|-----|
+| Approach | Selective wrapping | Wrap everything |
+| New bug patterns | Requires code update | Automatically handled |
+| Anthropic changes preprocessing | May need update | Robust |
+
+The Go hook's wrap-everything strategy means it will handle any future preprocessing bugs without modification. The Python hook must be updated whenever a new problematic pattern is discovered (e.g., PR #1 added `$VAR | pipe` detection).
 
 ---
 
