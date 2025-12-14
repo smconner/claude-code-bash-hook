@@ -90,12 +90,14 @@ The hook wraps commands that match ANY of these patterns:
 1. **Command substitution** `$(...)` outside single quotes
 2. **Newlines** in the command (multi-line)
 3. **Loops with pipes** (`for/while/until ... |`)
+4. **Variable expansion before pipe** (`$VAR ... |`) - added in v7
 
 ```python
 def needs_wrapping(command):
     # 1. Has $(...) outside single quotes?
     # 2. Has newlines?
     # 3. Has loop with pipe?
+    # 4. Has variable before pipe?
     return any_match
 ```
 
@@ -211,17 +213,16 @@ python3 tests/run_all_tests.py --quick
 
 See [docs/COMPARISON.md](docs/COMPARISON.md) for a detailed comparison with [binaryphile's Go hook](https://github.com/binaryphile/claude-code-bash-tool-hook).
 
-**TL;DR:**
+**TL;DR:** Both hooks fix Claude Code's bash preprocessing bugs. Choose based on your priorities:
 
 | Metric | This Hook (Python) | Go Hook (base64) |
 |--------|:------------------:|:----------------:|
-| Correctness | **100%** | 97% |
-| Execution overhead | **+0.2ms** | +2.4ms |
-| Character overhead | **+50 chars** | +550 chars |
-| Wrapping speed | 86.9 µs | **7.0 µs** |
-| Continuation repair | **Yes** | No |
-| Escape markers | **Yes** | Yes |
-| Debug logging | **Yes** | Yes |
+| Approach | Selective wrapping | Wrap everything |
+| Robustness to pattern changes | Requires modification | Robust |
+| Hook invocation | ~20ms | ~2ms |
+| Code complexity | ~180 lines | ~75 lines |
+| Escape markers | Yes | Yes |
+| Debug logging | Yes | Yes |
 
 ## Troubleshooting
 
