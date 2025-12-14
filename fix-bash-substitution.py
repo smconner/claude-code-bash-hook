@@ -34,7 +34,7 @@ Escape markers (skip wrapping):
   echo $(date) # bypass-hook  → same effect
   echo $(date) # skip-hook    → same effect
 
-Version: 6 (2025-12-11)
+Version: 8 (2025-12-14)
 License: MIT
 Repository: https://github.com/smconner/claude-code-bash-hook
 """
@@ -119,77 +119,6 @@ def has_escape_marker(command: str) -> bool:
     return False
 
 
-def has_control_structures(command: str) -> bool:
-    """Check if command contains bash control structures.
-
-    If control structures are present, we should NOT add continuations
-    because the newlines are intentional statement separators, not
-    broken continuations.
-    """
-    control_patterns = [
-        r'\bif\b.*\bthen\b',      # if...then
-        r'\bfor\b.*\bdo\b',       # for...do
-        r'\bwhile\b.*\bdo\b',     # while...do
-        r'\buntil\b.*\bdo\b',     # until...do
-        r'\bcase\b.*\bin\b',      # case...in
-        r'\bfunction\b',          # function definition
-        r'^\s*\w+\s*\(\)\s*\{',   # func() { definition
-    ]
-
-    for pattern in control_patterns:
-        if re.search(pattern, command, re.MULTILINE):
-            return True
-    return False
-
-
-def fix_continuations(command: str) -> str:
-    """Convert raw newlines to backslash continuations for bash -c wrapping.
-
-    QUOTE-AWARE: Only adds continuations OUTSIDE quoted strings.
-    This prevents breaking commands like: python3 -c "for i in range(3):\\n    print(i)"
-
-    CONTROL-STRUCTURE-AWARE: Skips continuation-fixing entirely for scripts
-    with control structures (if/then, for/do, while/do, case/in).
-    These have intentional newlines that should NOT be joined.
-    """
-    if '\n' not in command:
-        return command
-
-    # Don't add continuations if command has control structures
-    if has_control_structures(command):
-        return command
-
-    result = []
-    in_single_quote = False
-    in_double_quote = False
-    i = 0
-
-    while i < len(command):
-        char = command[i]
-
-        # Track quote state (respecting escapes)
-        if char == "'" and not in_double_quote:
-            if i == 0 or command[i-1] != '\\':
-                in_single_quote = not in_single_quote
-        elif char == '"' and not in_single_quote:
-            if i == 0 or command[i-1] != '\\':
-                in_double_quote = not in_double_quote
-
-        # Handle newlines - only add continuation if outside quotes
-        if char == '\n':
-            in_quotes = in_single_quote or in_double_quote
-            next_is_whitespace = (i + 1 < len(command) and command[i + 1] in ' \t')
-            prev_is_backslash = (i > 0 and command[i-1] == '\\')
-
-            if not in_quotes and next_is_whitespace and not prev_is_backslash:
-                result.append(' \\')
-
-        result.append(char)
-        i += 1
-
-    return ''.join(result)
-
-
 def needs_wrapping(command: str) -> tuple[bool, str]:
     """Detect commands that might be mangled by preprocessing.
 
@@ -237,14 +166,8 @@ def wrap_command(command: str) -> tuple[str, bool, str]:
         log_debug(f"SKIP ({reason}): {command[:80]}...")
         return command, False, reason
 
-    # Fix newline continuations (skip for heredocs)
-    if '<<' in command:
-        fixed = command
-    else:
-        fixed = fix_continuations(command)
-
     # Escape single quotes and wrap
-    escaped = fixed.replace("'", "'\\''")
+    escaped = command.replace("'", "'\\''")
     wrapped = f"bash -c '{escaped}'"
 
     log_debug(f"WRAP ({reason}): {command[:60]}... → {wrapped[:60]}...")

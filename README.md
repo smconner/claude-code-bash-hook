@@ -2,8 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.6+](https://img.shields.io/badge/python-3.6+-blue.svg)](https://www.python.org/downloads/)
-[![Tests: 65 passing](https://img.shields.io/badge/tests-65%20passing-brightgreen.svg)](#test-results)
-[![Version: 6](https://img.shields.io/badge/version-6-blue.svg)](#changelog)
+[![Tests: 64 passing](https://img.shields.io/badge/tests-64%20passing-brightgreen.svg)](#test-results)
+[![Version: 8](https://img.shields.io/badge/version-8-blue.svg)](#changelog)
 
 A PreToolUse hook that fixes Claude Code's bash preprocessing bugs by wrapping problematic commands in `bash -c '...'`.
 
@@ -34,11 +34,9 @@ bash -c 'result=$(echo "test" | tr a-z A-Z); echo "$result"'
 
 **Key features:**
 - **Selective wrapping** - Only wraps commands that need it (not every command)
-- **Continuation repair** - Fixes broken multi-line commands (adds missing `\` backslashes)
 - **Escape markers** - Add `# no-wrap` to skip wrapping for specific commands
 - **Debug logging** - Optional logging with automatic secret redaction
 - **Zero token overhead** - Hooks run externally, don't consume context
-- **65 tests passing** - Comprehensive test suite
 
 ## Installation
 
@@ -107,37 +105,15 @@ Input:  for i in 1 2 3; do echo $i | cat; done
          ▼
 ┌─────────────────────────────────┐
 │ 1. Detect: loop + pipe → WRAP  │
-│ 2. Fix continuations (if any)  │
-│ 3. Escape quotes: ' → '\''     │
-│ 4. Wrap in bash -c '...'       │
+│ 2. Escape quotes: ' → '\''     │
+│ 3. Wrap in bash -c '...'       │
 └─────────────────────────────────┘
          │
          ▼
 Output: bash -c 'for i in 1 2 3; do echo $i | cat; done'
 ```
 
-### Continuation Repair (Unique Feature)
-
-When Claude generates multi-line commands, preprocessing can strip the `\` backslashes:
-
-```bash
-# Claude generates:
-curl https://api.example.com \
-    -H 'Authorization: Bearer token' \
-    -d '{"key": "value"}'
-
-# After preprocessing (BROKEN):
-curl https://api.example.com
-    -H 'Authorization: Bearer token'
-    -d '{"key": "value"}'
-
-# This hook REPAIRS it:
-curl https://api.example.com \
-    -H 'Authorization: Bearer token' \
-    -d '{"key": "value"}'
-```
-
-## Escape Markers (v6)
+## Escape Markers
 
 Skip wrapping for specific commands by adding an escape marker comment:
 
@@ -150,7 +126,7 @@ echo $(date) # skip-hook
 
 Use this when wrapping causes issues with a specific command.
 
-## Debug Logging (v6)
+## Debug Logging
 
 Enable debug logging to troubleshoot issues:
 
@@ -180,17 +156,17 @@ curl -H "Authorization: Bearer sk-abc123..."
 
 ```
 ╔════════════════════════════════════════════════════════════════╗
-║                 TEST SUMMARY (v6)                              ║
+║                      TEST SUMMARY                              ║
 ╠════════════════════════════════════════════════════════════════╣
 ║  Test Suite                    │ Pass   │ Total  │ Rate       ║
 ╠────────────────────────────────┼────────┼────────┼────────────╣
-║  Core patterns (JSON)          │   26   │   26   │ 100%       ║
+║  Core patterns (JSON)          │   25   │   25   │ 100%       ║
 ║  Execution tests               │   13   │   13   │ 100%       ║
 ║  Adversarial tests             │   12   │   12   │ 100%       ║
-║  Escape marker tests (v6)      │    5   │    5   │ 100%       ║
-║  Secret redaction tests (v6)   │    9   │    9   │ 100%       ║
+║  Escape marker tests           │    5   │    5   │ 100%       ║
+║  Secret redaction tests        │    9   │    9   │ 100%       ║
 ╠────────────────────────────────┼────────┼────────┼────────────╣
-║  TOTAL                         │   65   │   65   │ 100%       ║
+║  TOTAL                         │   64   │   64   │ 100%       ║
 ╚════════════════════════════════╧════════╧════════╧════════════╝
 ```
 
@@ -211,17 +187,15 @@ python3 tests/run_all_tests.py --quick
 
 See [docs/COMPARISON.md](docs/COMPARISON.md) for a detailed comparison with [binaryphile's Go hook](https://github.com/binaryphile/claude-code-bash-tool-hook).
 
-**TL;DR:**
+**TL;DR:** Both hooks fix Claude Code's bash preprocessing bugs. Choose based on your priorities:
 
 | Metric | This Hook (Python) | Go Hook (base64) |
 |--------|:------------------:|:----------------:|
-| Correctness | **100%** | 97% |
-| Execution overhead | **+0.2ms** | +2.4ms |
-| Character overhead | **+50 chars** | +550 chars |
-| Wrapping speed | 86.9 µs | **7.0 µs** |
-| Continuation repair | **Yes** | No |
-| Escape markers | **Yes** | Yes |
-| Debug logging | **Yes** | Yes |
+| Approach | Selective wrapping | Wrap everything |
+| Robustness to pattern changes | Requires modification | Robust |
+| Hook invocation | ~20ms | ~2ms |
+| Escape markers | Yes | Yes |
+| Debug logging | Yes | Yes |
 
 ## Troubleshooting
 
@@ -248,17 +222,19 @@ some_complex_command # no-wrap
 
 ## Changelog
 
+### v8 (2025-12-14)
+- **REMOVED:** Continuation repair feature (added backslashes based on indentation heuristic)
+  - Investigation found no evidence that Claude Code preprocessing strips backslashes
+  - The feature could break valid multi-line commands by incorrectly joining them
+  - Wrapping in `bash -c` is sufficient to protect multi-line commands
+
 ### v6 (2025-12-11)
-- **NEW:** Escape markers (`# no-wrap`, `# bypass-hook`, `# skip-hook`)
-- **NEW:** Debug logging with `CLAUDE_BASH_HOOK_DEBUG=1`
-- **NEW:** Automatic secret redaction in logs (API keys, tokens, passwords)
+- Escape markers (`# no-wrap`, `# bypass-hook`, `# skip-hook`)
+- Debug logging with `CLAUDE_BASH_HOOK_DEBUG=1`
+- Automatic secret redaction in logs (API keys, tokens, passwords)
 - Inspired by [binaryphile's Go hook](https://github.com/binaryphile/claude-code-bash-tool-hook)
 
-### v5 (2025-12-10)
-- Control structure detection (skip continuation fixing for if/for/while)
-- Fixed nested control structure handling
-
-### v1-v4
+### v1-v5
 - Initial release and iterative improvements
 
 ## Contributing

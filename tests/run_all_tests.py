@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Comprehensive test runner for Claude Code Bash Hook v6.
+Comprehensive test runner for Claude Code Bash Hook.
 
 Runs all test suites and reports results.
 
@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 # ============================================================================
-# Hook Logic (embedded for standalone testing) - v6
+# Hook Logic (embedded for standalone testing)
 # ============================================================================
 
 ESCAPE_MARKERS = ["# no-wrap", "# bypass-hook", "# skip-hook"]
@@ -30,46 +30,6 @@ def has_escape_marker(command: str) -> bool:
         if marker in command:
             return True
     return False
-
-
-def has_control_structures(command: str) -> bool:
-    control_patterns = [
-        r'\bif\b.*\bthen\b', r'\bfor\b.*\bdo\b', r'\bwhile\b.*\bdo\b',
-        r'\buntil\b.*\bdo\b', r'\bcase\b.*\bin\b', r'\bfunction\b',
-        r'^\s*\w+\s*\(\)\s*\{',
-    ]
-    for pattern in control_patterns:
-        if re.search(pattern, command, re.MULTILINE):
-            return True
-    return False
-
-
-def fix_continuations(command: str) -> str:
-    if '\n' not in command:
-        return command
-    if has_control_structures(command):
-        return command
-    result = []
-    in_single_quote = False
-    in_double_quote = False
-    i = 0
-    while i < len(command):
-        char = command[i]
-        if char == "'" and not in_double_quote:
-            if i == 0 or command[i-1] != '\\':
-                in_single_quote = not in_single_quote
-        elif char == '"' and not in_single_quote:
-            if i == 0 or command[i-1] != '\\':
-                in_double_quote = not in_double_quote
-        if char == '\n':
-            in_quotes = in_single_quote or in_double_quote
-            next_is_whitespace = (i + 1 < len(command) and command[i + 1] in ' \t')
-            prev_is_backslash = (i > 0 and command[i-1] == '\\')
-            if not in_quotes and next_is_whitespace and not prev_is_backslash:
-                result.append(' \\')
-        result.append(char)
-        i += 1
-    return ''.join(result)
 
 
 def needs_wrapping(command: str) -> tuple:
@@ -101,11 +61,7 @@ def wrap_command(command: str) -> str:
     should_wrap, reason = needs_wrapping(command)
     if not should_wrap:
         return command
-    if '<<' in command:
-        fixed = command
-    else:
-        fixed = fix_continuations(command)
-    escaped = fixed.replace("'", "'\\''")
+    escaped = command.replace("'", "'\\''")
     return f"bash -c '{escaped}'"
 
 
@@ -208,7 +164,7 @@ ADVERSARIAL_TESTS = {
     ],
 }
 
-# v6 NEW: Escape marker tests
+# Escape marker tests
 # Note: Markers are detected via simple string matching (same as Go hook).
 # If marker appears anywhere in command, wrapping is skipped.
 ESCAPE_MARKER_TESTS = [
@@ -219,7 +175,7 @@ ESCAPE_MARKER_TESTS = [
     ("marker_in_string_skips", "echo '# no-wrap' $(date)", False, "marker in string still skips (simple matching)"),
 ]
 
-# v6 NEW: Secret redaction tests
+# Secret redaction tests
 SECRET_REDACTION_TESTS = [
     ("api_key", "api_key=sk1234567890abcdef", "api_key=[REDACTED]"),
     ("api-key", "api-key: abcdefghijklmnop", "api-key=[REDACTED]"),
@@ -312,7 +268,7 @@ def run_adversarial_tests(verbose=False):
 
 
 def run_escape_marker_tests(verbose=False):
-    """Test v6 escape marker feature."""
+    """Test escape marker feature."""
     passed = 0
     failed = 0
     failures = []
@@ -334,7 +290,7 @@ def run_escape_marker_tests(verbose=False):
 
 
 def run_secret_redaction_tests(verbose=False):
-    """Test v6 secret redaction feature."""
+    """Test secret redaction feature."""
     passed = 0
     failed = 0
     failures = []
@@ -361,7 +317,7 @@ def main():
     quick = "--quick" in sys.argv or "-q" in sys.argv
 
     print("=" * 70)
-    print("CLAUDE CODE BASH HOOK v6 - TEST SUITE")
+    print("CLAUDE CODE BASH HOOK - TEST SUITE")
     print("=" * 70)
 
     total_passed = 0
@@ -396,8 +352,8 @@ def main():
         all_failures.extend(failures)
         print(f"Result: {p}/{p+f} passed")
 
-    # v6: Escape marker tests
-    print("\n🏷️ Escape Marker Tests (v6)")
+    # Escape marker tests
+    print("\n🏷️ Escape Marker Tests")
     print("-" * 40)
     p, f, failures = run_escape_marker_tests(verbose)
     total_passed += p
@@ -405,8 +361,8 @@ def main():
     all_failures.extend(failures)
     print(f"Result: {p}/{p+f} passed")
 
-    # v6: Secret redaction tests
-    print("\n🔐 Secret Redaction Tests (v6)")
+    # Secret redaction tests
+    print("\n🔐 Secret Redaction Tests")
     print("-" * 40)
     p, f, failures = run_secret_redaction_tests(verbose)
     total_passed += p
